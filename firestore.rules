@@ -1,0 +1,66 @@
+rules_version = '2';
+// Dán nội dung này vào Firebase Console > Firestore Database > Rules rồi bấm Publish
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+
+    match /users/{uid} {
+      allow read: if signedIn();
+      allow write: if signedIn() && request.auth.uid == uid;
+
+      // Sự kiện đã lưu (Bookmark) - chỉ chủ tài khoản
+      match /bookmarks/{eventId} {
+        allow read, write: if signedIn() && request.auth.uid == uid;
+      }
+    }
+
+    // Nhắn tin 1-1: id = {uidA}_{uidB} (uid sắp xếp tăng dần)
+    function isMember(cid) { return request.auth.uid in cid.split('_'); }
+
+    match /conversations/{cid} {
+      allow read: if signedIn() && request.auth.uid in resource.data.participants;
+      allow create, update: if signedIn() && isMember(cid)
+        && request.resource.data.participants == cid.split('_');
+
+      match /messages/{messageId} {
+        allow read: if signedIn() && isMember(cid);
+        allow create: if signedIn() && isMember(cid)
+          && request.resource.data.senderId == request.auth.uid;
+      }
+    }
+
+    // Liên hệ (Contact Us) - chỉ được gửi, không đọc lại từ app
+    match /feedback/{id} {
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
+    }
+
+    match /events/{eventId} {
+      allow read: if true;
+      allow create, update: if signedIn(); // update: tham gia sự kiện (attendees, goingCount)
+      allow delete: if signedIn() && resource.data.organizerId == request.auth.uid;
+    }
+
+    match /follows/{followId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.followerId == request.auth.uid
+        && followId == request.auth.uid + '_' + request.resource.data.followingId;
+      allow delete: if signedIn() && resource.data.followerId == request.auth.uid;
+    }
+
+    match /notifications/{id} {
+      allow read: if signedIn()
+        && (resource.data.toUserId == request.auth.uid || resource.data.fromUserId == request.auth.uid);
+      allow create: if signedIn() && request.resource.data.fromUserId == request.auth.uid;
+      allow update, delete: if signedIn() && resource.data.toUserId == request.auth.uid;
+    }
+
+    match /reviews/{reviewId} {
+      allow read: if true;
+      allow create, update: if signedIn()
+        && request.resource.data.reviewerId == request.auth.uid
+        && reviewId == request.resource.data.organizerId + '_' + request.auth.uid;
+      allow delete: if signedIn() && resource.data.reviewerId == request.auth.uid;
+    }
+  }
+}

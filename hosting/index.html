@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EventHub</title>
+<style>
+  :root { --primary: #5669FF; --text: #120D26; --muted: #747688; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #F4F5FA; color: var(--text); }
+  .wrap { max-width: 480px; margin: 0 auto; min-height: 100vh; background: #fff; }
+  .hero { width: 100%; aspect-ratio: 16/10; object-fit: cover; background: #dde1ff; display: block; }
+  .body { padding: 20px 24px 32px; }
+  h1 { font-size: 26px; line-height: 1.25; margin: 0 0 16px; }
+  .row { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 14px; }
+  .ico { flex: none; width: 44px; height: 44px; border-radius: 12px; background: #EEF0FF; display: grid; place-items: center; font-size: 20px; }
+  .row b { display: block; font-size: 15px; }
+  .row span { color: var(--muted); font-size: 13px; }
+  h2 { font-size: 17px; margin: 22px 0 8px; }
+  p { color: #3c3e56; line-height: 1.55; margin: 0; white-space: pre-line; }
+  .center { text-align: center; padding: 80px 24px; }
+  .logo { font-size: 28px; font-weight: 700; color: var(--primary); margin-bottom: 12px; }
+</style>
+</head>
+<body>
+<main class="wrap" id="app"><div class="center"><div class="logo">EventHub</div><p>Đang tải…</p></div></main>
+<script>
+const PROJECT = 'eventbookingapp-72e93';
+const app = document.getElementById('app');
+
+function el(tag, attrs = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  for (const k of kids) n.append(k);
+  return n;
+}
+
+function fromFirestore(v) {
+  if (!v) return null;
+  if ('stringValue' in v) return v.stringValue;
+  if ('integerValue' in v) return Number(v.integerValue);
+  if ('doubleValue' in v) return v.doubleValue;
+  if ('booleanValue' in v) return v.booleanValue;
+  if ('timestampValue' in v) return v.timestampValue;
+  if ('arrayValue' in v) return (v.arrayValue.values || []).map(fromFirestore);
+  if ('mapValue' in v) return Object.fromEntries(Object.entries(v.mapValue.fields || {}).map(([k, x]) => [k, fromFirestore(x)]));
+  return null;
+}
+
+function message(title, text) {
+  document.title = title + ' · EventHub';
+  app.replaceChildren(el('div', { class: 'center' },
+    el('div', { class: 'logo' }, 'EventHub'),
+    el('h1', {}, title),
+    el('p', {}, text)));
+}
+
+async function showEvent(id) {
+  const res = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/events/${encodeURIComponent(id)}`);
+  if (!res.ok) return message('Không tìm thấy sự kiện', 'Sự kiện này có thể đã bị xoá.');
+  const f = (await res.json()).fields || {};
+  const e = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, fromFirestore(v)]));
+  const title = e.title || 'Sự kiện';
+  document.title = title + ' · EventHub';
+  const going = Number(e.goingCount) || (Array.isArray(e.attendees) ? e.attendees.length : 0);
+  const img = el('img', { class: 'hero', alt: '' });
+  if (e.image) img.src = e.image;
+  const body = el('div', { class: 'body' }, el('h1', {}, title));
+  if (e.date) body.append(el('div', { class: 'row' }, el('div', { class: 'ico' }, '📅'),
+    el('div', {}, el('b', {}, e.date), el('span', {}, e.time || ''))));
+  if (e.location) body.append(el('div', { class: 'row' }, el('div', { class: 'ico' }, '📍'),
+    el('div', {}, el('b', {}, e.location))));
+  if (e.organizerName) body.append(el('div', { class: 'row' }, el('div', { class: 'ico' }, '👤'),
+    el('div', {}, el('b', {}, e.organizerName), el('span', {}, 'Nhà tổ chức'))));
+  if (going) body.append(el('div', { class: 'row' }, el('div', { class: 'ico' }, '👥'),
+    el('div', {}, el('b', {}, `${going} người tham gia`))));
+  if (e.description) body.append(el('h2', {}, 'Giới thiệu'), el('p', {}, e.description));
+  app.replaceChildren(img, body);
+}
+
+const [kind, id] = location.pathname.split('/').filter(Boolean);
+if (kind === 'events' && id) showEvent(id).catch(() => message('Lỗi tải dữ liệu', 'Vui lòng thử lại sau.'));
+else if (kind === 'users') message('Hồ sơ nhà tổ chức', 'Mở ứng dụng EventHub để xem hồ sơ và theo dõi người này.');
+else if (kind === 'invite') message('Bạn được mời tham gia EventHub', 'Tải ứng dụng EventHub để khám phá sự kiện quanh bạn.');
+else message('EventHub', 'Khám phá và đặt chỗ các sự kiện quanh bạn.');
+</script>
+</body>
+</html>
